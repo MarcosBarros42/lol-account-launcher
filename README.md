@@ -1,4 +1,4 @@
-# Launcher de contas do LoL
+# Launcher de contas do LoL — Versão 1
 
 [English version](README.en.md)
 

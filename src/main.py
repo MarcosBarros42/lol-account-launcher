@@ -15,6 +15,8 @@ import credentials
 from client import LoginError, perform_login
 from settings import find_riot_client, is_valid_client_path, load_settings, save_settings
 
+VERSION = "1"
+
 BG = "#0f1923"
 PANEL = "#162331"
 ENTRY_BG = "#1f3042"
@@ -45,7 +47,7 @@ class PasswordDialog(simpledialog.Dialog):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Launcher de contas do LoL")
+        self.title(f"Launcher de contas do LoL — v{VERSION}")
         self.geometry("520x620")
         self.minsize(480, 580)
         self.configure(bg=BG)
@@ -71,7 +73,7 @@ class App(tk.Tk):
         header.pack(fill="x", padx=20, pady=(18, 10))
         tk.Label(header, text="LAUNCHER DE CONTAS DO LOL", bg=BG, fg=ACCENT,
                  font=("Segoe UI", 15, "bold")).pack(anchor="w")
-        tk.Label(header, text="Abra o Riot Client e entre na conta escolhida",
+        tk.Label(header, text=f"Versão {VERSION} — Abra o Riot Client e entre na conta escolhida",
                  bg=BG, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(2, 0))
 
         list_frame = tk.LabelFrame(self, text=" Contas salvas ", bg=PANEL, fg=FG,

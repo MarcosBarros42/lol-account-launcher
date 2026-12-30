@@ -1,4 +1,4 @@
-# LoL Account Launcher
+# LoL Account Launcher — Version 1
 
 [Versão em português](README.md)
 
