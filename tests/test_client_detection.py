@@ -140,6 +140,56 @@ class ScreenDetectionTests(unittest.TestCase):
         self.assertIsNotNone(found)
         self.assertEqual(found.norm, "ENCERRAR")
 
+    def test_signout_confirmation_dialog_detected(self):
+        # Palavras lidas da caixa 'SAIR AGORA?' do LoL
+        words = [
+            client.Word("SAIR", "SAIR", 723, 396, 53, 16),
+            client.Word("AGORA?", "AGORA?", 784, 394, 94, 16),
+            client.Word("Deseja", "DESEJA", 614, 434, 46, 13),
+            client.Word("encerrar", "ENCERRAR", 922, 436, 57, 9),
+            client.Word("SAIR", "SAIR", 666, 504, 42, 12),
+            client.Word("ENCERRAR", "ENCERRAR", 764, 504, 97, 12),
+            client.Word("SESSÃO", client.normalize("SESSÃO"), 868, 500, 68, 16),
+        ]
+        self.assertTrue(client._is_signout_dialog(words))
+        button = client._find_confirm_signout_word(words)
+        self.assertIsNotNone(button)
+        self.assertEqual(button.x, 764)
+        self.assertEqual(button.y, 504)
+
+    def test_close_league_window_confirms_signout_dialog(self):
+        from unittest.mock import patch
+
+        class FakeRect:
+            left, top = 160, 70
+
+        class FakeWin:
+            handle = 12345
+
+            def rectangle(self):
+                return FakeRect()
+
+            def set_focus(self):
+                pass
+
+        words = [
+            client.Word("SAIR", "SAIR", 723, 396, 53, 16),
+            client.Word("AGORA?", "AGORA?", 784, 394, 94, 16),
+            client.Word("encerrar", "ENCERRAR", 922, 436, 57, 9),
+            client.Word("ENCERRAR", "ENCERRAR", 762, 506, 97, 13),
+            client.Word("SESSÃO", client.normalize("SESSÃO"), 866, 503, 68, 15),
+        ]
+        windows = [FakeWin(), FakeWin(), None]
+        with (
+            patch.object(client, "find_league_window", side_effect=lambda: windows.pop(0) if windows else None),
+            patch.object(client._user32, "PostMessageW"),
+            patch.object(client, "capture_words", return_value=words),
+            patch.object(client, "click_screen") as mock_click,
+            patch.object(client.time, "sleep"),
+        ):
+            client.close_league_window()
+            mock_click.assert_called_once_with(160 + 810, 70 + 512)
+
     def test_sign_out_if_logged_in_clicks_profile_and_signout(self):
         from unittest.mock import patch
 

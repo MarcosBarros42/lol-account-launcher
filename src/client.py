@@ -240,18 +240,50 @@ def league_is_running() -> bool:
     return False
 
 
-def close_league_window() -> None:
-    """Fecha a janela do LoL de forma graceful para liberar a troca de conta."""
+def find_league_window():
+    """Retorna a janela visivel do cliente do League of Legends."""
     for win in Desktop(backend="uia").windows():
         try:
             if win.is_visible() and process_name(win.process_id()) == LEAGUE_PROCESS:
-                _user32.PostMessageW(win.handle, WM_CLOSE, 0, 0)
+                return win
         except Exception:
             continue
-    for _ in range(12):
-        if not league_is_running():
+    return None
+
+
+def close_league_window() -> None:
+    """Fecha o LoL; se aparecer 'SAIR AGORA?', confirma 'ENCERRAR SESSAO'."""
+    win = find_league_window()
+    if win is None:
+        return
+    try:
+        _user32.PostMessageW(win.handle, WM_CLOSE, 0, 0)
+    except Exception:
+        pass
+    confirmed = False
+    for _ in range(16):
+        time.sleep(0.6)
+        league_win = find_league_window()
+        if league_win is None:
             return
-        time.sleep(0.5)
+        try:
+            words = capture_words(league_win)
+        except OcrUnavailable:
+            continue
+        if _is_signout_dialog(words) and not confirmed:
+            button = _find_confirm_signout_word(words)
+            if button is not None:
+                try:
+                    rect = league_win.rectangle()
+                    click_screen(
+                        rect.left + int(button.x + button.w / 2),
+                        rect.top + int(button.center_y),
+                    )
+                    confirmed = True
+                except Exception:
+                    continue
+        elif not words and confirmed:
+            return
 
 
 def ensure_client_running() -> None:
@@ -445,6 +477,20 @@ def _find_signout_word(words: list[Word]) -> Word | None:
     return next((w for w in words if w.norm in SIGNOUT_WORDS), None)
 
 
+def _is_signout_dialog(words: list[Word]) -> bool:
+    """Reconhece a caixa 'SAIR AGORA? ... encerrar sessao?' do LoL/Riot Client."""
+    norms = {w.norm for w in words}
+    return (
+        {"AGORA", "AGORA?", "DESEJA", "MESMO"} & norms
+    ) and ({"ENCERRAR", "SAIR", "SIGN"} & norms)
+
+
+def _find_confirm_signout_word(words: list[Word]) -> Word | None:
+    """Palavra 'ENCERRAR' do botao de confirmacao (maior que o texto do aviso)."""
+    candidates = [w for w in words if w.norm in ("ENCERRAR", "SIGN")]
+    return max(candidates, key=lambda w: (w.h, w.w)) if candidates else None
+
+
 def sign_out_if_logged_in(status_cb=None, timeout: float = 45.0) -> bool:
     """Encerra a sessao atual do Riot Client para entrar em outra conta.
 
@@ -529,6 +575,17 @@ def sign_out_if_logged_in(status_cb=None, timeout: float = 45.0) -> bool:
                 return True
             if state.kind == "blocked":
                 raise ManualInterventionNeeded(state.reason)
+            if _is_signout_dialog(words):
+                button = _find_confirm_signout_word(words)
+                if button is not None:
+                    try:
+                        rect = win.rectangle()
+                        click_screen(
+                            rect.left + int(button.x + button.w / 2),
+                            rect.top + int(button.center_y),
+                        )
+                    except Exception:
+                        pass
         else:
             now = time.monotonic()
             if now - last_launch > 8.0:
