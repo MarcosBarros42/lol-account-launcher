@@ -1,0 +1,71 @@
+# LoL Account Launcher
+
+[Versão em português](README.md)
+
+A small Windows program that stores multiple League of Legends accounts and, when you click **Jogar (Play)**, opens the official Riot Client and signs in to the selected account.
+
+## Security (top priority)
+
+- **No credentials ever leave your PC:** the launcher makes zero network requests, has no telemetry, and only interacts with the official Riot Client installed locally.
+- **No clipboard:** the password is typed character by character straight into the Riot Client fields using Unicode `SendInput` — it is never copied to the Windows clipboard.
+- **Window validation:** before typing, the program checks the window title and owning process (`Riot Client.exe` / `RiotClientServices.exe`); if they do not match, it aborts.
+- **Secure storage:** passwords live only in the **Windows Credential Manager** (DPAPI encryption tied to your Windows user). `accounts.json` stores display names and logins only, never passwords.
+- **No traces:** logins and passwords are never printed, logged, or written to config/error messages.
+- **Automated CI guard:** GitHub Actions fails the build if network/clipboard imports or credential-writing code appear in `src/`. Each Release publishes the **SHA-256** of the `.exe` for verification.
+- **Open source, no obfuscation:** the executable is built directly from this public repository with no embedded secrets.
+
+> **Honest limitation:** no program that types passwords can protect a PC that already has malware/keyloggers or another administrator account. Use a unique password for LoL and enable two-factor authentication (Riot Authenticator). If 2FA or a captcha appears, the launcher stops and lets you finish directly in the official client — it never attempts to bypass verification.
+
+> **Terms of Service:** automating client login may count as automation under Riot's Terms of Service and risk account restrictions. Use it only on your own accounts, for convenience.
+
+## Download and run (no Python needed)
+
+1. Download `LoLLauncher.exe` from **[Releases](../../releases)** (latest version).
+2. Optionally verify the published hash:
+   ```powershell
+   Get-FileHash .\LoLLauncher.exe -Algorithm SHA256
+   ```
+3. Double-click it, add your accounts, and click **Jogar**.
+
+After formatting your PC: download the `.exe` again from Releases and re-add your accounts (saved passwords are bound to the old Windows profile and are not transferred, by design). The Riot Client install path is detected automatically, even on a different drive; you can also set it manually in **Configurações**.
+
+## How it works
+
+- Register an account with display name, Riot login, and password.
+- Choose per account: **save password encrypted in Windows** or **ask for the password every time** (nothing stored).
+- Click **▶ Jogar**: the launcher starts `RiotClientServices.exe`, locates the login fields using built-in Windows OCR (PT-BR/EN-US), fills them in, and submits. League of Legends opens on the home screen — it does **not** queue for a match automatically.
+- If the Riot Client is already signed in to another account, use **Sign out** in the client and click **Jogar** again.
+
+## Run from source
+
+Requires: Windows 10/11, Python 3.10+, League of Legends installed via Riot Client.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m unittest discover -s tests -v   # includes the security guard
+python src\main.py
+```
+
+Build the `.exe` locally:
+
+```powershell
+pyinstaller --noconfirm --onefile --noconsole --name LoLLauncher --add-data "src\ocr.ps1;." src\main.py
+```
+
+## Layout
+
+| File | Purpose |
+| --- | --- |
+| `src/main.py` | GUI (tkinter) |
+| `src/accounts.py` | Account index in `%APPDATA%\LoLLauncher\accounts.json` (no passwords) |
+| `src/credentials.py` | Passwords in Windows Credential Manager (DPAPI) |
+| `src/settings.py` | Portable Riot Client detection (registry + drives) |
+| `src/client.py` | Launch, offline OCR, input, and window validation |
+| `src/ocr.ps1` | Wrapper for built-in `Windows.Media.Ocr` (offline) |
+| `tests/test_security_guard.py` | Blocks network, clipboard, and credential leaks |
+
+## License
+
+[MIT](LICENSE)

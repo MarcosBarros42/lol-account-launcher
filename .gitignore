@@ -1,0 +1,24 @@
+# Dados locais do usuario (NUNCA versionar)
+accounts.json
+settings.json
+*.backup
+*.env
+.env
+*.log
+*.db
+*.sqlite
+*.sqlite3
+
+# Build e artefatos
+dist/
+build/
+*.spec
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Windows
+Thumbs.db
+desktop.ini
