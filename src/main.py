@@ -80,6 +80,15 @@ class App(tk.Tk):
                                    font=("Segoe UI", 10, "bold"), padx=10, pady=8)
         list_frame.pack(fill="both", expand=True, padx=20, pady=6)
 
+        list_bar = tk.Frame(list_frame, bg=PANEL)
+        list_bar.pack(fill="x", pady=(0, 6))
+        self.new_btn = tk.Button(
+            list_bar, text="＋  Nova conta", command=self._start_new_account,
+            bg=ENTRY_BG, fg=ACCENT, relief="flat", font=("Segoe UI", 9, "bold"),
+            cursor="hand2", padx=12, pady=4,
+        )
+        self.new_btn.pack(side="left")
+
         self.listbox = tk.Listbox(list_frame, bg=ENTRY_BG, fg=FG, selectbackground=ACCENT,
                                   selectforeground=BG, relief="flat", height=6,
                                   font=("Segoe UI", 10), activestyle="none")
@@ -95,7 +104,7 @@ class App(tk.Tk):
 
         tk.Label(form, text="Apelido (opcional)", bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w")
         self.name_var = tk.StringVar()
-        self._entry(form, self.name_var)
+        self.name_entry = self._entry(form, self.name_var)
 
         tk.Label(form, text="Nome de usuário (login Riot)", bg=PANEL, fg=MUTED,
                  font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
@@ -186,6 +195,11 @@ class App(tk.Tk):
         self.delete_btn.configure(state="normal")
         self.save_btn.configure(text="Atualizar conta")
         self.status_var.set("Conta selecionada.")
+
+    def _start_new_account(self):
+        """Prepara o formulario para cadastrar uma conta nova (sem editar a selecionada)."""
+        self._clear_form()
+        self.name_entry.focus_set()
 
     def _clear_form(self):
         self.selected_id = None
@@ -309,6 +323,7 @@ class App(tk.Tk):
         self.play_btn.configure(state="disabled" if busy else "normal",
                                 text="⏳  ENTRANDO..." if busy else "▶  JOGAR")
         self.save_btn.configure(state="disabled" if busy else "normal")
+        self.new_btn.configure(state="disabled" if busy else "normal")
         self.delete_btn.configure(state="disabled" if busy or not self.selected_id else "normal")
 
     def _on_play(self):

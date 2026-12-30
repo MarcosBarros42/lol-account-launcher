@@ -31,7 +31,7 @@ After formatting your PC: download the `.exe` again from Releases and re-add you
 
 ## How it works
 
-- Register an account with display name, Riot login, and password.
+- Click **＋ Nova conta (New account)** at any time to add another account (clears the selection and form), filling in display name, Riot login, and password. To edit an existing account, select it in the list and click **Atualizar conta (Update account)**.
 - Choose per account: **save password encrypted in Windows** or **ask for the password every time** (nothing stored).
 - Click **▶ Jogar**: the launcher starts `RiotClientServices.exe`, locates the login fields using built-in Windows OCR (PT-BR/EN-US), fills them in, and submits. It then **automatically passes the post-login Riot Client home screen by clicking "Play"**, leaving League of Legends open — it does **not** queue for a match automatically.
 - **Automatic account switching:** if another account is signed in, the launcher closes the previous LoL session, signs out of the Riot Client (**Sign out**), and signs in to the selected account — no manual logout needed.
