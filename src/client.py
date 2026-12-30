@@ -4,7 +4,7 @@ Seguranca:
 - So digita na janela cujo titulo/processo pertence ao Riot Client.
 - Nunca usa area de transferencia (SendInput Unicode direto).
 - Nunca registra login ou senha em log, console ou arquivo.
-- Para se aparecer 2FA, captcha ou sessao ja logada em outra conta.
+- Encerra a sessao anterior automaticamente ao trocar de conta; para em 2FA/captcha.
 """
 
 from __future__ import annotations
@@ -36,7 +36,10 @@ PASSWORD_WORDS = {"SENHA", "PASSWORD"}
 BLOCKED_WORDS = {"HCAPTCHA", "CAPTCHA", "AUTENTICACAO", "VERIFICACAO", "2FA", "VERIFY", "OTP"}
 AUTH_ERROR_WORDS = {"COINCIDEM", "INCORRETA", "INCORRECT", "DOES NOT MATCH"}
 HOME_WORDS = {"JOGAR", "PLAY"}
-READY_WORDS = HOME_WORDS  # compatibilidade
+PLAYING_WORDS = {"JOGANDO", "PLAYING"}
+SIGNOUT_WORDS = {"ENCERRAR", "SAIR", "SIGN"}
+PROFILE_X_RATIO = 1250 / 1552
+PROFILE_Y_RATIO = 75 / 872
 
 
 class LoginError(Exception):
@@ -104,6 +107,7 @@ VK_BACK = 0x08
 VK_RETURN = 0x0D
 VK_CONTROL = 0x11
 VK_A = 0x41
+WM_CLOSE = 0x0010
 
 
 class MOUSEINPUT(ctypes.Structure):
@@ -147,6 +151,7 @@ _user32 = ctypes.WinDLL("user32", use_last_error=True)
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
 _user32.SendInput.restype = wintypes.UINT
+_user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 
 
 def _send_key(vk: int, flags: int = 0) -> None:
@@ -233,6 +238,20 @@ def league_is_running() -> bool:
         except Exception:
             continue
     return False
+
+
+def close_league_window() -> None:
+    """Fecha a janela do LoL de forma graceful para liberar a troca de conta."""
+    for win in Desktop(backend="uia").windows():
+        try:
+            if win.is_visible() and process_name(win.process_id()) == LEAGUE_PROCESS:
+                _user32.PostMessageW(win.handle, WM_CLOSE, 0, 0)
+        except Exception:
+            continue
+    for _ in range(12):
+        if not league_is_running():
+            return
+        time.sleep(0.5)
 
 
 def ensure_client_running() -> None:
@@ -387,7 +406,9 @@ def interpret_screen(words: list[Word], window_width: int) -> ScreenState:
     play = _play_point(words)
     if play is not None:
         return ScreenState("home", play_point=play)
-    if not (norms & (USERNAME_WORDS | USERNAME_FALLBACK | PASSWORD_WORDS)) and league_is_running():
+    if not (norms & (USERNAME_WORDS | USERNAME_FALLBACK | PASSWORD_WORDS)) and (
+        league_is_running() or norms & PLAYING_WORDS
+    ):
         return ScreenState("ready")
     return ScreenState("unknown")
 
@@ -417,6 +438,106 @@ def pass_home_screen(win, state: ScreenState, status_cb=None, timeout: float = 9
         time.sleep(1.5)
     raise LoginTimeout(
         "O League of Legends nao abriu a tempo apos clicar em Jogar. Confira a tela do Riot Client."
+    )
+
+
+def _find_signout_word(words: list[Word]) -> Word | None:
+    return next((w for w in words if w.norm in SIGNOUT_WORDS), None)
+
+
+def sign_out_if_logged_in(status_cb=None, timeout: float = 45.0) -> bool:
+    """Encerra a sessao atual do Riot Client para entrar em outra conta.
+
+    Retorna True se havia sessao ativa e o logout foi concluido.
+    """
+    def status(msg: str) -> None:
+        if status_cb:
+            status_cb(msg)
+
+    if league_is_running():
+        status("Fechando a sessao atual do LoL...")
+        close_league_window()
+
+    win = find_client_window()
+    if win is None:
+        ensure_client_running()
+        return False
+    try:
+        win.set_focus()
+    except Exception:
+        pass
+    time.sleep(0.4)
+    try:
+        rect = win.rectangle()
+    except Exception:
+        return False
+    words = capture_words(win)
+    state = interpret_screen(words, rect.width())
+    if state.kind in ("login", "auth_error", "blocked"):
+        return False
+    if state.kind not in ("home", "ready") and not league_is_running():
+        return False
+
+    status("Saindo da conta atual...")
+    clicked_signout = False
+    for _ in range(3):
+        try:
+            rect = win.rectangle()
+        except Exception:
+            break
+        click_screen(
+            rect.left + int(rect.width() * PROFILE_X_RATIO),
+            rect.top + int(rect.height() * PROFILE_Y_RATIO),
+        )
+        time.sleep(0.8)
+        menu_words = capture_words(win)
+        signout = _find_signout_word(menu_words)
+        if signout is not None:
+            try:
+                rect = win.rectangle()
+            except Exception:
+                break
+            click_screen(
+                rect.left + int(signout.x + signout.w / 2),
+                rect.top + int(signout.center_y),
+            )
+            clicked_signout = True
+            break
+    if not clicked_signout:
+        raise LoginTimeout(
+            "Nao foi possivel encontrar a opcao de sair no Riot Client. "
+            "Faca logout manualmente (Encerrar sessao) e tente novamente."
+        )
+
+    deadline = time.monotonic() + timeout
+    last_launch = 0.0
+    while time.monotonic() < deadline:
+        win = find_client_window()
+        if win is not None:
+            try:
+                win.set_focus()
+            except Exception:
+                pass
+            time.sleep(0.3)
+            try:
+                words = capture_words(win)
+                state = interpret_screen(words, window_width(win))
+            except OcrUnavailable:
+                time.sleep(1.0)
+                continue
+            if state.kind in ("login", "auth_error"):
+                return True
+            if state.kind == "blocked":
+                raise ManualInterventionNeeded(state.reason)
+        else:
+            now = time.monotonic()
+            if now - last_launch > 8.0:
+                ensure_client_running()
+                last_launch = now
+        time.sleep(1.5)
+    raise LoginTimeout(
+        "Nao foi possivel concluir o logout da conta atual. "
+        "Faca logout manualmente no Riot Client e tente novamente."
     )
 
 
@@ -483,16 +604,18 @@ def perform_login(login: str, password: str, status_cb=None) -> None:
 
     status("Abrindo Riot Client...")
     ensure_client_running()
+    sign_out_if_logged_in(status_cb=status)
     status("Localizando campos de login...")
     win, state = wait_for_login_screen()
-
-    if state.kind == "home":
-        pass_home_screen(win, state, status_cb=status)
-        status("Pronto! Seu LoL esta aberto.")
-        return
-    if state.kind == "ready":
-        status("O LoL ja esta aberto. (Para trocar de conta, use Sair no cliente.)")
-        return
+    if state.kind in ("home", "ready"):
+        # Sessao apareceu apos a abertura: encerra e volta a procurar o login
+        sign_out_if_logged_in(status_cb=status)
+        win, state = wait_for_login_screen()
+        if state.kind in ("home", "ready"):
+            raise LoginTimeout(
+                "Nao foi possivel sair da conta anterior no Riot Client. "
+                "Use Encerrar sessao no cliente e tente novamente."
+            )
 
     try:
         rect = win.rectangle()

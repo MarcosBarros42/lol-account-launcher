@@ -122,33 +122,128 @@ class ScreenDetectionTests(unittest.TestCase):
             client.wait_for_login_success(timeout=5.0)
             mock_click.assert_called_once_with(246, 755)
 
-    def test_perform_login_when_already_logged_in(self):
+    def test_playing_state_recognized_as_ready(self):
+        words = [
+            client.Word("JOGANDO", "JOGANDO", 208, 741, 135, 30),
+            client.Word("TSUNDERE", "TSUNDERE", 1289, 62, 78, 12),
+        ]
+        state = client.interpret_screen(words, 1552)
+        self.assertEqual(state.kind, "ready")
+
+    def test_signout_menu_word_detected(self):
+        words = [
+            client.Word("Detalhes", "DETALHES", 1018, 188, 58, 10),
+            client.Word("Encerrar", "ENCERRAR", 1018, 308, 56, 9),
+            client.Word("sessão", client.normalize("sessão"), 1080, 308, 46, 9),
+        ]
+        found = client._find_signout_word(words)
+        self.assertIsNotNone(found)
+        self.assertEqual(found.norm, "ENCERRAR")
+
+    def test_sign_out_if_logged_in_clicks_profile_and_signout(self):
         from unittest.mock import patch
+
+        class FakeRect:
+            left, top = 10, 20
+
+            def width(self):
+                return 1552
+
+            def height(self):
+                return 872
+
+        class FakeWin:
+            def rectangle(self):
+                return FakeRect()
+
+            def set_focus(self):
+                pass
+
+        home = [client.Word("Jogar", "JOGAR", 202, 740, 89, 30)]
+        menu = [client.Word("Encerrar", "ENCERRAR", 1018, 308, 56, 9)]
+        login = [
+            client.Word("NOME", "NOME", 80, 258, 33, 8),
+            client.Word("DE", "DE", 117, 259, 14, 7),
+            client.Word("USUÁRIO", client.normalize("USUÁRIO"), 135, 258, 51, 8),
+            client.Word("SENHA", "SENHA", 80, 322, 39, 8),
+        ]
+        captures = [home, menu, login]
+
+        with (
+            patch.object(client, "league_is_running", return_value=False),
+            patch.object(client, "find_client_window", return_value=FakeWin()),
+            patch.object(client, "capture_words", side_effect=lambda _w: captures.pop(0)),
+            patch.object(client, "click_screen") as mock_click,
+            patch.object(client.time, "sleep"),
+        ):
+            result = client.sign_out_if_logged_in()
+            self.assertTrue(result)
+            self.assertEqual(mock_click.call_count, 2)
+            ax, ay = mock_click.call_args_list[0].args
+            self.assertAlmostEqual(ax, 10 + int(1552 * client.PROFILE_X_RATIO), delta=2)
+            self.assertAlmostEqual(ay, 20 + int(872 * client.PROFILE_Y_RATIO), delta=2)
+            self.assertEqual(mock_click.call_args_list[1].args, (10 + 1046, 20 + 312))
+
+    def test_sign_out_skipped_on_login_screen(self):
+        from unittest.mock import patch
+
+        class FakeRect:
+            left, top = 0, 0
+
+            def width(self):
+                return 1552
+
+        class FakeWin:
+            def rectangle(self):
+                return FakeRect()
+
+            def set_focus(self):
+                pass
+
+        login = [
+            client.Word("USERNAME", "USERNAME", 80, 258, 70, 10),
+            client.Word("PASSWORD", "PASSWORD", 80, 322, 65, 10),
+        ]
+        with (
+            patch.object(client, "league_is_running", return_value=False),
+            patch.object(client, "find_client_window", return_value=FakeWin()),
+            patch.object(client, "capture_words", return_value=login),
+            patch.object(client, "click_screen") as mock_click,
+            patch.object(client.time, "sleep"),
+        ):
+            self.assertFalse(client.sign_out_if_logged_in())
+            mock_click.assert_not_called()
+
+    def test_perform_login_signs_out_before_typing(self):
+        from unittest.mock import patch
+
+        class FakeRect:
+            left, top = 0, 0
+
+        class FakeWin:
+            def rectangle(self):
+                return FakeRect()
+
+        login_state = client.ScreenState(
+            "login", username_point=(100, 260), password_point=(100, 325)
+        )
+        fake_win = FakeWin()
+        order = []
 
         with (
             patch.object(client, "ensure_client_running"),
-            patch.object(client, "wait_for_login_screen", return_value=(None, client.ScreenState("ready"))),
-            patch.object(client, "click_screen") as mock_click,
+            patch.object(client, "sign_out_if_logged_in", side_effect=lambda **kw: order.append("logout")),
+            patch.object(client, "wait_for_login_screen", return_value=(fake_win, login_state)),
+            patch.object(client, "wait_for_login_success"),
+            patch.object(client, "click_screen", side_effect=lambda *a: order.append("click")),
+            patch.object(client, "select_all_and_clear"),
+            patch.object(client, "type_secure_text"),
+            patch.object(client, "press_enter"),
+            patch.object(client.time, "sleep"),
         ):
             client.perform_login("usuario_ficticio", "senha_ficticia")
-            mock_click.assert_not_called()
-
-    def test_perform_login_clicks_play_on_home_screen(self):
-        from unittest.mock import patch
-
-        state = client.ScreenState("home", play_point=(246, 755))
-        fake_win = object()
-        with (
-            patch.object(client, "ensure_client_running"),
-            patch.object(client, "wait_for_login_screen", return_value=(fake_win, state)),
-            patch.object(client, "pass_home_screen") as mock_pass,
-            patch.object(client, "click_screen") as mock_click,
-        ):
-            client.perform_login("usuario_ficticio", "senha_ficticia")
-            mock_pass.assert_called_once()
-            self.assertIs(mock_pass.call_args.args[0], fake_win)
-            self.assertEqual(mock_pass.call_args.args[1], state)
-            mock_click.assert_not_called()
+            self.assertEqual(order[0], "logout")
+            self.assertIn("click", order)
 
     def test_invalid_path_rejected(self):
         self.assertFalse(settings.is_valid_client_path(None))

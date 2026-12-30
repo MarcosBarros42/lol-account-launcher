@@ -34,7 +34,8 @@ After formatting your PC: download the `.exe` again from Releases and re-add you
 - Register an account with display name, Riot login, and password.
 - Choose per account: **save password encrypted in Windows** or **ask for the password every time** (nothing stored).
 - Click **▶ Jogar**: the launcher starts `RiotClientServices.exe`, locates the login fields using built-in Windows OCR (PT-BR/EN-US), fills them in, and submits. It then **automatically passes the post-login Riot Client home screen by clicking "Play"**, leaving League of Legends open — it does **not** queue for a match automatically.
-- If the Riot Client is already signed in, the launcher clicks **Play** on the home screen to open LoL (no error). To use a different account, use **Sign out** in the client and click **Jogar** again.
+- **Automatic account switching:** if another account is signed in, the launcher closes the previous LoL session, signs out of the Riot Client (**Sign out**), and signs in to the selected account — no manual logout needed.
+- After signing in, it automatically clicks **Play** on the home screen and leaves LoL open (without queueing).
 
 ## Run from source
 
