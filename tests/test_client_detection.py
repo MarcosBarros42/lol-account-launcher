@@ -53,6 +53,17 @@ class ScreenDetectionTests(unittest.TestCase):
         state = client.interpret_screen(words, 1552)
         self.assertEqual(state.kind, "auth_error")
 
+    def test_perform_login_when_already_logged_in(self):
+        from unittest.mock import patch
+
+        with (
+            patch.object(client, "ensure_client_running"),
+            patch.object(client, "wait_for_login_screen", return_value=(None, client.ScreenState("ready"))),
+            patch.object(client, "click_screen") as mock_click,
+        ):
+            client.perform_login("usuario_ficticio", "senha_ficticia")
+            mock_click.assert_not_called()
+
     def test_invalid_path_rejected(self):
         self.assertFalse(settings.is_valid_client_path(None))
         self.assertFalse(settings.is_valid_client_path("C:\\Windows\\notepad.exe"))

@@ -46,10 +46,6 @@ class ClientNotFound(LoginError):
     pass
 
 
-class AlreadyLoggedIn(LoginError):
-    pass
-
-
 class ManualInterventionNeeded(LoginError):
     pass
 
@@ -397,12 +393,10 @@ def wait_for_login_screen(timeout: float = 45.0) -> tuple[object, ScreenState]:
             if state.kind == "auth_error":
                 raise AuthRejected(state.reason)
             if state.kind == "ready":
-                raise AlreadyLoggedIn(
-                    "O Riot Client ja esta logado. Faca logout no cliente (Sair) e clique em Jogar novamente."
-                )
+                return win, state
             last = state
         elif league_is_running():
-            raise AlreadyLoggedIn("O League of Legends ja esta aberto e logado.")
+            return None, ScreenState("ready")
         time.sleep(1.5)
     raise LoginTimeout(
         "Nao foi possivel localizar a tela de login do Riot Client a tempo. "
@@ -447,6 +441,15 @@ def perform_login(login: str, password: str, status_cb=None) -> None:
     ensure_client_running()
     status("Localizando campos de login...")
     win, state = wait_for_login_screen()
+
+    if state.kind == "ready":
+        if win is not None:
+            try:
+                win.set_focus()
+            except Exception:
+                pass
+        status("Riot Client ja esta logado. Seu LoL esta pronto! (Para trocar de conta, use Sair no cliente.)")
+        return
 
     try:
         rect = win.rectangle()

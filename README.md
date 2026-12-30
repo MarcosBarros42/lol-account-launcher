@@ -34,7 +34,7 @@ Após formatar o PC: baixe o `.exe` novamente do Release, cadastre as contas (as
 - Cadastre uma conta informando apelido, login Riot e senha.
 - Escolha por conta: **Salvar senha criptografada no Windows** ou **pedir a senha toda vez** (nada salvo).
 - Clique em **▶ Jogar**: o launcher abre `RiotClientServices.exe`, localiza os campos de login usando o OCR nativo do Windows (PT-BR/EN-US), preenche e confirma. Ao final, o LoL fica aberto na tela inicial — ele **não** entra em fila automaticamente.
-- Se o Riot Client já estiver logado em outra conta, faça **Sair** no cliente e clique em **Jogar** novamente.
+- Se o Riot Client já estiver logado, o launcher traz o cliente para a frente e considera concluído (sem erro). Para usar outra conta, faça **Sair** no cliente e clique em **Jogar** novamente.
 
 ## Rodar do código-fonte
 
