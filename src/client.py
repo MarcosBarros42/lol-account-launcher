@@ -10,6 +10,7 @@ Seguranca:
 from __future__ import annotations
 
 import ctypes
+import re
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,12 @@ PLAYING_WORDS = {"JOGANDO", "PLAYING"}
 SIGNOUT_WORDS = {"ENCERRAR", "SAIR", "SIGN"}
 PROFILE_X_RATIO = 1250 / 1552
 PROFILE_Y_RATIO = 75 / 872
+LEAGUE_TITLE_HINT = "league"
+# Card de nivel/conta no cliente do LoL (amostra 1600x899: nome em 1021,185 e #tag em 1022,211)
+RIOT_ID_HOVER_X_RATIO = 1070 / 1600
+RIOT_ID_HOVER_Y_RATIO = 230 / 899
+RIOT_ID_IGNORE = {"EXIBIR", "PERFIL", "ONLINE", "OFFLINE", "JOGAR", "USUARIO", "SENHA"}
+RIOT_ID_TAG_RE = re.compile(r"^[A-Za-z0-9._-]{2,8}$")
 
 
 class LoginError(Exception):
@@ -152,6 +159,10 @@ _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
 _user32.SendInput.restype = wintypes.UINT
 _user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+_user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+_user32.GetCursorPos.restype = wintypes.BOOL
+_user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+_user32.SetCursorPos.restype = wintypes.BOOL
 
 
 def _send_key(vk: int, flags: int = 0) -> None:
@@ -191,8 +202,19 @@ def select_all_and_clear() -> None:
     _send_key(VK_BACK, KEYEVENTF_KEYUP)
 
 
-def click_screen(x: int, y: int) -> None:
+def get_cursor_pos() -> tuple[int, int]:
+    pt = wintypes.POINT()
+    if _user32.GetCursorPos(ctypes.byref(pt)):
+        return pt.x, pt.y
+    return 0, 0
+
+
+def move_cursor(x: int, y: int) -> None:
     _user32.SetCursorPos(int(x), int(y))
+
+
+def click_screen(x: int, y: int) -> None:
+    move_cursor(x, y)
     _user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
     _user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
 
@@ -380,6 +402,95 @@ def window_width(win) -> int:
         return win.rectangle().width()
     except Exception:
         return 0
+
+
+# --- Riot ID (Nome#TAG) pelo card de nivel do LoL ---------------------------
+
+def _valid_riot_id_name(text: str) -> bool:
+    name = text.strip(" .,:;!?\"'")
+    if not (2 <= len(name) <= 40) or "#" in name:
+        return False
+    if normalize(name) in RIOT_ID_IGNORE:
+        return False
+    return any(ch.isalnum() for ch in name)
+
+
+def _valid_riot_id_tag(text: str) -> bool:
+    return bool(RIOT_ID_TAG_RE.fullmatch(text.strip(" .,:;!?")))
+
+
+def parse_riot_id(words: list[Word]) -> str | None:
+    """Extrai 'Nome#TAG' das palavras do OCR (nome + #tag separados ou juntos)."""
+    for word in words:
+        if "#" not in word.text:
+            continue
+        name, _, tag = word.text.partition("#")
+        if _valid_riot_id_name(name) and _valid_riot_id_tag(tag):
+            return f"{name.strip()}#{tag.strip(' .,:;!?')}"
+
+    tags = [w for w in words if w.text.lstrip().startswith("#")]
+    for tag_word in sorted(tags, key=lambda w: w.y):
+        tag = tag_word.text.lstrip()[1:].strip(" .,:;!?")
+        if not _valid_riot_id_tag(tag):
+            continue
+        tag_cx = tag_word.x + tag_word.w / 2
+        candidates = [
+            w for w in words
+            if w.y < tag_word.y
+            and 0 <= tag_word.y - (w.y + w.h) <= 45
+            and abs((w.x + w.w / 2) - tag_cx) <= 90
+            and _valid_riot_id_name(w.text)
+        ]
+        if candidates:
+            name = min(candidates, key=lambda w: tag_word.y - (w.y + w.h)).text.strip(" .,:;!?\"'")
+            return f"{name}#{tag}"
+    return None
+
+
+def detect_riot_id(timeout: float = 12.0) -> str | None:
+    """Posiciona o mouse no card de nivel do LoL, le Nome#TAG por OCR e restaura o cursor."""
+    win = find_league_window()
+    if win is None:
+        return None
+    try:
+        if process_name(win.process_id()) != LEAGUE_PROCESS:
+            return None
+        if LEAGUE_TITLE_HINT not in win.window_text().lower():
+            return None
+        rect = win.rectangle()
+    except Exception:
+        return None
+    width, height = rect.width(), rect.height()
+    if width < 600 or height < 400:
+        return None
+    try:
+        win.set_focus()
+    except Exception:
+        pass
+
+    hx = rect.left + int(width * RIOT_ID_HOVER_X_RATIO)
+    hy = rect.top + int(height * RIOT_ID_HOVER_Y_RATIO)
+    original = get_cursor_pos()
+    try:
+        deadline = time.monotonic() + timeout
+        nudge = 0
+        while time.monotonic() < deadline:
+            if find_league_window() is None:
+                return None
+            move_cursor(hx + nudge, hy)
+            nudge = (nudge + 1) % 3
+            time.sleep(0.6)
+            try:
+                words = _ocr_capture(rect, width, height)
+            except Exception:
+                words = []
+            riot_id = parse_riot_id(words)
+            if riot_id:
+                return riot_id
+            time.sleep(0.6)
+    finally:
+        move_cursor(*original)
+    return None
 
 
 # --- Interpretacao da tela -------------------------------------------------
@@ -653,7 +764,7 @@ def wait_for_login_success(timeout: float = 90.0, status_cb=None) -> None:
     )
 
 
-def perform_login(login: str, password: str, status_cb=None) -> None:
+def perform_login(login: str, password: str, status_cb=None, riot_id_cb=None) -> None:
     """Abre o Riot Client e realiza o login. Nao imprime nem salva credenciais."""
     def status(msg: str) -> None:
         if status_cb:
@@ -699,3 +810,5 @@ def perform_login(login: str, password: str, status_cb=None) -> None:
     status("Aguardando entrada no LoL...")
     wait_for_login_success(status_cb=status)
     status("Pronto! Seu LoL esta aberto.")
+    if riot_id_cb:
+        riot_id_cb(detect_riot_id())

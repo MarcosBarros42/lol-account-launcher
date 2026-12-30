@@ -561,10 +561,17 @@ class App(tk.Tk):
 
         self._set_busy(True)
         self._set_status("Iniciando...")
+        account_id = acc["id"]
+        login = acc["login"]
+        need_riot_id = not acc.get("riot_id")
 
-        def worker(pw):
+        def worker(pw, detect_id):
             try:
-                perform_login(acc["login"], pw, status_cb=self.status_queue.put)
+                riot_id_cb = (
+                    (lambda rid: self.status_queue.put(("riot_id", (account_id, rid))))
+                    if detect_id else None
+                )
+                perform_login(login, pw, status_cb=self.status_queue.put, riot_id_cb=riot_id_cb)
             except LoginError as exc:
                 self.status_queue.put(("error", str(exc)))
             except Exception as exc:
@@ -574,8 +581,39 @@ class App(tk.Tk):
                 pw = ""
                 self.status_queue.put(("done", None))
 
-        threading.Thread(target=worker, args=(password,), daemon=True).start()
+        threading.Thread(target=worker, args=(password, need_riot_id), daemon=True).start()
         password = ""
+
+    def _apply_riot_id(self, account_id: str, riot_id: str | None):
+        """Salva o Riot ID detectado no primeiro login e gera o apelido completo."""
+        acc = accounts.get_account(account_id)
+        if acc is None:
+            return
+        if not riot_id:
+            self._set_status(
+                "Pronto! Seu LoL esta aberto. Preencha o apelido manualmente se quiser.",
+                "success",
+            )
+            return
+        if acc.get("riot_id"):
+            self._set_status("Pronto! Seu LoL esta aberto.", "success")
+            return
+
+        name = (acc.get("name") or "").strip()
+        auto_name = not name or name == acc["login"].strip()
+        acc["riot_id"] = riot_id
+        acc["region"] = accounts.region_from_riot_id(riot_id)
+        if auto_name:
+            acc["name"] = riot_id
+        accounts.upsert_account(acc)
+        if self.selected_id == account_id:
+            self.name_var.set(acc["name"])
+        self._refresh_list()
+        msg = (
+            f"Riot ID detectado: {riot_id} · apelido atualizado"
+            if auto_name else f"Riot ID detectado: {riot_id}"
+        )
+        self._set_status(msg, "success")
 
     def _poll_status(self):
         try:
@@ -586,6 +624,8 @@ class App(tk.Tk):
                     if kind == "error":
                         messagebox.showerror("Não foi possível entrar", value)
                         self._set_status(value, "error")
+                    elif kind == "riot_id":
+                        self._apply_riot_id(*value)
                     elif kind == "done":
                         self._set_busy(False)
                 elif item == "Pronto! Seu LoL esta aberto.":

@@ -38,7 +38,7 @@ After formatting your PC: download the `.exe` again from Releases and re-add you
 - Choose per account: **save password encrypted in Windows** or **ask for the password every time** (nothing stored).
 - Click **▶ Jogar**: the launcher starts `RiotClientServices.exe`, locates the login fields using built-in Windows OCR (PT-BR/EN-US), fills them in, and submits. It then **automatically passes the post-login Riot Client home screen by clicking "Play"**, leaving League of Legends open — it does **not** queue for a match automatically.
 - **Automatic account switching:** if another account is signed in, the launcher closes the previous LoL session, signs out of the Riot Client (**Sign out**), and signs in to the selected account — no manual logout needed.
-- After signing in, it automatically clicks **Play** on the home screen and leaves LoL open (without queueing).
+- **Automatic Riot ID on first login:** the first time you sign in to an account through the launcher, it hovers over the account level card in LoL, reads `Name#TAG` via built-in Windows OCR, and restores the mouse cursor. The card's display name is set to the **full Riot ID** (e.g. `ZéPeroka#brl`) only if it was empty or equal to the login — a nickname you chose is never overwritten. It also saves `riot_id` and the region inferred from the tag in `accounts.json` (no password and **zero network requests**), ready for future OP.GG lookups. If OCR cannot find the tag, login still succeeds and you can fill in the nickname manually.
 
 ## Run from source
 

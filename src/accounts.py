@@ -13,6 +13,25 @@ ACCOUNTS_FILE = DATA_DIR / "accounts.json"
 
 VERSION = 1
 
+TAG_REGIONS = {
+    "brl": "br", "br1": "br", "na1": "na", "na2": "na",
+    "euw1": "euw", "eun1": "eun", "jp1": "jp", "kr": "kr",
+    "la1": "la", "la2": "la", "oc1": "oc", "ru": "ru",
+    "tr1": "tr", "ph2": "ph", "sg2": "sg", "th2": "th",
+    "tw2": "tw", "vn2": "vn",
+}
+KNOWN_REGIONS = {"br", "na", "eu", "kr", "jp", "cn", "tw", "ru", "tr", "oc", "la", "sg", "ph", "vn", "th", "id", "my"}
+
+
+def region_from_riot_id(riot_id: str) -> str:
+    """Deduz o prefixo de regiao a partir da tag do Riot ID (sem rede)."""
+    if "#" not in riot_id:
+        return ""
+    tag = riot_id.rsplit("#", 1)[1].lower().strip()
+    if tag in TAG_REGIONS:
+        return TAG_REGIONS[tag]
+    return tag[:2] if tag[:2] in KNOWN_REGIONS else tag
+
 
 def _path() -> Path:
     base = Path(os.environ.get("LOL_LAUNCHER_DATA_DIR", DATA_DIR))
