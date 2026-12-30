@@ -34,6 +34,7 @@ USERNAME_WORDS = {"USUARIO", "USERNAME"}
 USERNAME_FALLBACK = {"NOME"}
 PASSWORD_WORDS = {"SENHA", "PASSWORD"}
 BLOCKED_WORDS = {"HCAPTCHA", "CAPTCHA", "AUTENTICACAO", "VERIFICACAO", "2FA", "VERIFY", "OTP"}
+AUTH_ERROR_WORDS = {"COINCIDEM", "INCORRETA", "INCORRECT", "DOES NOT MATCH"}
 READY_WORDS = {"JOGAR", "PLAY"}
 
 
@@ -54,6 +55,10 @@ class ManualInterventionNeeded(LoginError):
 
 
 class LoginTimeout(LoginError):
+    pass
+
+
+class AuthRejected(LoginError):
     pass
 
 
@@ -246,17 +251,7 @@ def ensure_client_running() -> None:
 
 # --- OCR local (Windows.Media.Ocr, sem rede) -------------------------------
 
-def capture_words(win) -> list[Word]:
-    rect = win.rectangle()
-    width, height = rect.width(), rect.height()
-    if width < 100 or height < 100:
-        return []
-    try:
-        win.set_focus()
-    except Exception:
-        pass
-    time.sleep(0.25)
-
+def _ocr_capture(rect, width: int, height: int) -> list[Word]:
     tmp_path = Path(tempfile.gettempdir()) / "lol_launcher_ocr_tmp.png"
     try:
         img = ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom)).convert("RGB")
@@ -304,15 +299,39 @@ def capture_words(win) -> list[Word]:
             except ValueError:
                 continue
         return words
-    except OcrUnavailable:
-        raise
-    except Exception as exc:
-        raise OcrUnavailable(f"Nao foi possivel ler a tela do Riot Client: {type(exc).__name__}") from None
     finally:
         try:
             tmp_path.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def capture_words(win) -> list[Word]:
+    """Le a janela com retentativas; retorna [] se a janela mudou/fechou momentaneamente."""
+    for _ in range(3):
+        try:
+            rect = win.rectangle()
+            width, height = rect.width(), rect.height()
+            if width < 100 or height < 100:
+                return []
+            try:
+                win.set_focus()
+            except Exception:
+                pass
+            time.sleep(0.25)
+            return _ocr_capture(rect, width, height)
+        except OcrUnavailable:
+            raise
+        except Exception:
+            time.sleep(0.5)
+    return []
+
+
+def window_width(win) -> int:
+    try:
+        return win.rectangle().width()
+    except Exception:
+        return 0
 
 
 # --- Interpretacao da tela -------------------------------------------------
@@ -340,6 +359,11 @@ def interpret_screen(words: list[Word], window_width: int) -> ScreenState:
             "blocked",
             reason="Verificacao de seguranca (2FA/captcha) detectada. Conclua no Riot Client.",
         )
+    if norms & AUTH_ERROR_WORDS:
+        return ScreenState(
+            "auth_error",
+            reason="Usuario ou senha nao aceitos pelo Riot Client. Confira os dados da conta.",
+        )
 
     username = next((w for w in words if w.norm in USERNAME_WORDS), None)
     if username is None:
@@ -365,11 +389,13 @@ def wait_for_login_screen(timeout: float = 45.0) -> tuple[object, ScreenState]:
     while time.monotonic() < deadline:
         win = find_client_window()
         if win is not None:
-            state = interpret_screen(capture_words(win), win.rectangle().width())
+            state = interpret_screen(capture_words(win), window_width(win))
             if state.kind == "login":
                 return win, state
             if state.kind == "blocked":
                 raise ManualInterventionNeeded(state.reason)
+            if state.kind == "auth_error":
+                raise AuthRejected(state.reason)
             if state.kind == "ready":
                 raise AlreadyLoggedIn(
                     "O Riot Client ja esta logado. Faca logout no cliente (Sair) e clique em Jogar novamente."
@@ -392,9 +418,11 @@ def wait_for_login_success(timeout: float = 90.0) -> None:
         win = find_client_window()
         if win is not None:
             words = capture_words(win)
-            state = interpret_screen(words, win.rectangle().width())
+            state = interpret_screen(words, window_width(win))
             if state.kind == "blocked":
                 raise ManualInterventionNeeded(state.reason)
+            if state.kind == "auth_error":
+                raise AuthRejected(state.reason)
             if state.kind == "ready":
                 return
             if state.kind != "login":
@@ -420,7 +448,10 @@ def perform_login(login: str, password: str, status_cb=None) -> None:
     status("Localizando campos de login...")
     win, state = wait_for_login_screen()
 
-    rect = win.rectangle()
+    try:
+        rect = win.rectangle()
+    except Exception:
+        raise LoginError("A janela do Riot Client fechou durante o login. Tente novamente.") from None
     ux, uy = state.username_point
     px, py = state.password_point
 

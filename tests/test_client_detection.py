@@ -44,6 +44,15 @@ class ScreenDetectionTests(unittest.TestCase):
         state = client.interpret_screen(words, 1552)
         self.assertEqual(state.kind, "blocked")
 
+    def test_auth_error_detected(self):
+        words = [
+            client.Word("Suas", "SUAS", 100, 116, 35, 10),
+            client.Word("credenciais", "CREDENCIAIS", 140, 116, 80, 10),
+            client.Word("coincidem", "COINCIDEM", 100, 142, 75, 10),
+        ]
+        state = client.interpret_screen(words, 1552)
+        self.assertEqual(state.kind, "auth_error")
+
     def test_invalid_path_rejected(self):
         self.assertFalse(settings.is_valid_client_path(None))
         self.assertFalse(settings.is_valid_client_path("C:\\Windows\\notepad.exe"))

@@ -331,8 +331,9 @@ class App(tk.Tk):
                 perform_login(acc["login"], password, status_cb=self.status_queue.put)
             except LoginError as exc:
                 self.status_queue.put(("error", str(exc)))
-            except Exception:
-                self.status_queue.put(("error", "Erro inesperado ao abrir o Riot Client. Tente novamente."))
+            except Exception as exc:
+                # Mostra apenas o tipo da excecao, nunca dados da conta
+                self.status_queue.put(("error", f"Erro inesperado ({type(exc).__name__}) ao abrir o Riot Client. Tente novamente."))
             finally:
                 password = ""
                 self.status_queue.put(("done", None))
