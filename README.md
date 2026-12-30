@@ -31,7 +31,10 @@ Após formatar o PC: baixe o `.exe` novamente do Release, cadastre as contas (as
 
 ## Como funciona
 
-- Clique em **＋ Nova conta** a qualquer momento para cadastrar outra conta (limpa a seleção e o formulário), informando apelido, login Riot e senha. Para alterar uma conta existente, selecione-a na lista e clique em **Atualizar conta**.
+- As contas aparecem em **cards** com apelido, login e selo `senha salva` / `pedir senha`. Clique em um card para selecionar, **duplo clique** (ou o botão **▶** no card) para jogar direto naquela conta.
+- Clique em **＋ Nova conta** a qualquer momento para cadastrar outra conta (limpa a seleção e o formulário), informando apelido, login Riot e senha. Para alterar uma conta existente, selecione o card e clique em **Atualizar conta** ou **Cancelar edição** para voltar ao cadastro.
+- O campo de senha tem botão **Mostrar / Ocultar**; ao trocar de conta a senha digitada é sempre apagada e ocultada. Atalhos: `Enter` salva o formulário, `Esc` cancela a edição.
+- O painel de status mostra as etapas do login com cor e barra de progresso; o rodapé resume a política de segurança.
 - Escolha por conta: **Salvar senha criptografada no Windows** ou **pedir a senha toda vez** (nada salvo).
 - Clique em **▶ Jogar**: o launcher abre `RiotClientServices.exe`, localiza os campos de login usando o OCR nativo do Windows (PT-BR/EN-US), preenche e confirma. Em seguida, **passa automaticamente pela tela inicial do Riot Client clicando em "Jogar"**, deixando o League of Legends aberto — ele **não** entra em fila automaticamente.
 - **Troca automática de conta:** se houver outra conta logada, o launcher fecha o LoL anterior, encerra a sessão no Riot Client (**Encerrar sessão**) e entra na conta selecionada — sem precisar fazer logout na mão.

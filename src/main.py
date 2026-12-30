@@ -20,10 +20,15 @@ VERSION = "1"
 BG = "#0f1923"
 PANEL = "#162331"
 ENTRY_BG = "#1f3042"
+SEL_BG = "#1d3446"
+BORDER = "#2a3c4f"
 FG = "#ece8e1"
 MUTED = "#93a3b1"
 ACCENT = "#0ac8b9"
 DANGER = "#e84057"
+SUCCESS = "#4ade80"
+M = 20
+IN = 14
 
 
 class PasswordDialog(simpledialog.Dialog):
@@ -48,8 +53,8 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(f"Launcher de contas do LoL — v{VERSION}")
-        self.geometry("520x620")
-        self.minsize(480, 580)
+        self.geometry("560x700")
+        self.minsize(520, 660)
         self.configure(bg=BG)
         self.resizable(False, False)
 
@@ -58,6 +63,9 @@ class App(tk.Tk):
         self.status_queue: queue.Queue = queue.Queue()
         self.busy = False
         self.editing_id: str | None = None
+        self.password_visible = False
+        self.card_frames: dict[str, tk.Frame] = {}
+        self.card_play_buttons: dict[str, tk.Button] = {}
 
         self._build_ui()
         self._refresh_list()
@@ -68,54 +76,96 @@ class App(tk.Tk):
     def _build_ui(self):
         style = ttk.Style(self)
         style.theme_use("clam")
+        style.configure("Accent.Horizontal.TProgressbar", troughcolor=ENTRY_BG,
+                        background=ACCENT, thickness=6, borderwidth=0)
+        self._style = style
 
         header = tk.Frame(self, bg=BG)
-        header.pack(fill="x", padx=20, pady=(18, 10))
+        header.pack(fill="x", padx=M, pady=(8, 4))
         tk.Label(header, text="LAUNCHER DE CONTAS DO LOL", bg=BG, fg=ACCENT,
                  font=("Segoe UI", 15, "bold")).pack(anchor="w")
         tk.Label(header, text=f"Versão {VERSION} — Abra o Riot Client e entre na conta escolhida",
                  bg=BG, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(2, 0))
 
+        # --- Lista em cards ---
         list_frame = tk.LabelFrame(self, text=" Contas salvas ", bg=PANEL, fg=FG,
-                                   font=("Segoe UI", 10, "bold"), padx=10, pady=8)
-        list_frame.pack(fill="both", expand=True, padx=20, pady=6)
+                                   font=("Segoe UI", 10, "bold"), padx=IN, pady=8)
+        list_frame.pack(fill="x", padx=M, pady=4)
 
         list_bar = tk.Frame(list_frame, bg=PANEL)
         list_bar.pack(fill="x", pady=(0, 6))
         self.new_btn = tk.Button(
             list_bar, text="＋  Nova conta", command=self._start_new_account,
             bg=ENTRY_BG, fg=ACCENT, relief="flat", font=("Segoe UI", 9, "bold"),
-            cursor="hand2", padx=12, pady=4,
+            cursor="hand2", padx=12, pady=3,
         )
         self.new_btn.pack(side="left")
+        tk.Label(list_bar, text="Duplo clique em uma conta para jogar",
+                 bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).pack(side="left", padx=(10, 0))
 
-        self.listbox = tk.Listbox(list_frame, bg=ENTRY_BG, fg=FG, selectbackground=ACCENT,
-                                  selectforeground=BG, relief="flat", height=6,
-                                  font=("Segoe UI", 10), activestyle="none")
-        self.listbox.pack(fill="both", expand=True, side="left")
-        scroll = ttk.Scrollbar(list_frame, orient="vertical", command=self.listbox.yview)
-        scroll.pack(fill="y", side="right")
-        self.listbox.configure(yscrollcommand=scroll.set)
-        self.listbox.bind("<<ListboxSelect>>", self._on_select)
+        list_body = tk.Frame(list_frame, bg=PANEL, height=118)
+        list_body.pack(fill="x")
+        list_body.pack_propagate(False)
 
-        form = tk.LabelFrame(self, text=" Nova conta / editar ", bg=PANEL, fg=FG,
-                             font=("Segoe UI", 10, "bold"), padx=12, pady=10)
-        form.pack(fill="x", padx=20, pady=6)
+        self.cards_canvas = tk.Canvas(list_body, bg=PANEL, highlightthickness=0, bd=0)
+        self.cards_canvas.pack(side="left", fill="both", expand=True)
+        self.cards_scroll = ttk.Scrollbar(list_body, orient="vertical",
+                                          command=self.cards_canvas.yview)
+        self.cards_scroll.pack(side="right", fill="y")
+        self.cards_canvas.configure(yscrollcommand=self.cards_scroll.set)
 
-        tk.Label(form, text="Apelido (opcional)", bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w")
+        self.cards_frame = tk.Frame(self.cards_canvas, bg=PANEL)
+        self._canvas_item = self.cards_canvas.create_window((0, 0), window=self.cards_frame,
+                                                            anchor="nw")
+        self.cards_frame.bind("<Configure>", self._on_cards_content_configure)
+        self.cards_canvas.bind("<Configure>", self._on_canvas_configure)
+        self.cards_canvas.bind("<MouseWheel>", self._on_mousewheel)
+        self.cards_frame.bind("<MouseWheel>", self._on_mousewheel)
+
+        # --- Formulario com modo explicito ---
+        form = tk.LabelFrame(self, bg=PANEL, padx=IN, pady=4,
+                             highlightthickness=1, highlightbackground=BORDER)
+        form.pack(fill="x", padx=M, pady=4)
+
+        form_header = tk.Frame(form, bg=PANEL)
+        form_header.pack(fill="x", pady=(0, 3))
+        self.form_title_var = tk.StringVar(value="Cadastrar nova conta")
+        tk.Label(form_header, textvariable=self.form_title_var, bg=PANEL, fg=FG,
+                 font=("Segoe UI", 10, "bold")).pack(side="left")
+        self.cancel_edit_btn = tk.Button(
+            form_header, text="Cancelar edição", command=self._start_new_account,
+            bg=ENTRY_BG, fg=MUTED, relief="flat", font=("Segoe UI", 8),
+            cursor="hand2", padx=8, pady=2,
+        )
+
+        tk.Label(form, text="Apelido (opcional)", bg=PANEL, fg=MUTED,
+                 font=("Segoe UI", 9)).pack(anchor="w")
         self.name_var = tk.StringVar()
         self.name_entry = self._entry(form, self.name_var)
 
         tk.Label(form, text="Nome de usuário (login Riot)", bg=PANEL, fg=MUTED,
-                 font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
+                 font=("Segoe UI", 9)).pack(anchor="w", pady=(3, 0))
         self.login_var = tk.StringVar()
-        self._entry(form, self.login_var)
+        self.login_entry = self._entry(form, self.login_var)
 
-        tk.Label(form, text="Senha", bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
+        tk.Label(form, text="Senha", bg=PANEL, fg=MUTED,
+                 font=("Segoe UI", 9)).pack(anchor="w", pady=(3, 0))
+        pw_row = tk.Frame(form, bg=PANEL)
+        pw_row.pack(fill="x")
         self.password_var = tk.StringVar()
-        self.password_entry = tk.Entry(form, textvariable=self.password_var, show="•",
+        self.password_entry = tk.Entry(pw_row, textvariable=self.password_var, show="•",
                                        bg=ENTRY_BG, fg=FG, insertbackground=FG, relief="flat")
-        self.password_entry.pack(fill="x", ipady=5)
+        self.password_entry.pack(side="left", fill="x", expand=True, ipady=2)
+        self.eye_btn = tk.Button(
+            pw_row, text="Mostrar", command=self._toggle_password,
+            bg=ENTRY_BG, fg=MUTED, relief="flat", font=("Segoe UI", 8),
+            cursor="hand2", padx=6, pady=2,
+        )
+        self.eye_btn.pack(side="left", padx=(6, 0), ipady=4)
+
+        self.pw_hint_row = tk.Frame(form, bg=PANEL)
+        tk.Label(self.pw_hint_row, text="Deixe em branco para manter a senha salva",
+                 bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w", pady=(1, 0))
 
         self.save_pw_var = tk.BooleanVar(value=True)
         tk.Checkbutton(
@@ -123,78 +173,198 @@ class App(tk.Tk):
             variable=self.save_pw_var, bg=PANEL, fg=FG, selectcolor=ENTRY_BG,
             activebackground=PANEL, activeforeground=FG, anchor="w",
             font=("Segoe UI", 9),
-        ).pack(fill="x", pady=(10, 2), ipady=2)
+        ).pack(fill="x", pady=(2, 1), ipady=1)
 
         actions = tk.Frame(form, bg=PANEL)
-        actions.pack(fill="x", pady=(6, 0))
+        actions.pack(fill="x", pady=(2, 0))
         self.save_btn = tk.Button(actions, text="Salvar conta", command=self._save_account,
                                   bg=ACCENT, fg=BG, relief="flat", font=("Segoe UI", 10, "bold"),
-                                  cursor="hand2", padx=14, pady=6)
+                                  cursor="hand2", padx=14, pady=3)
         self.save_btn.pack(side="left")
         self.delete_btn = tk.Button(actions, text="Excluir", command=self._delete_account,
                                     bg=DANGER, fg="#ffffff", relief="flat", font=("Segoe UI", 10),
-                                    cursor="hand2", padx=14, pady=6, state="disabled")
+                                    cursor="hand2", padx=14, pady=3, state="disabled")
         self.delete_btn.pack(side="left", padx=(8, 0))
         tk.Button(actions, text="Configurações", command=self._open_settings,
                   bg=ENTRY_BG, fg=FG, relief="flat", font=("Segoe UI", 9),
-                  cursor="hand2", padx=10, pady=6).pack(side="right")
-        tk.Button(actions, text="Limpar campos", command=self._clear_form,
+                  cursor="hand2", padx=10, pady=3).pack(side="right")
+        tk.Button(actions, text="Limpar campos", command=self._start_new_account,
                   bg=PANEL, fg=MUTED, relief="flat", font=("Segoe UI", 9),
-                  cursor="hand2").pack(side="right", padx=(0, 8))
+                  cursor="hand2", padx=6, pady=3).pack(side="right", padx=(0, 8))
+
+        # --- Status com etapas e progresso ---
+        status_frame = tk.Frame(self, bg=PANEL, highlightthickness=1,
+                                highlightbackground=BORDER)
+        status_frame.pack(fill="x", padx=M, pady=(0, 8))
+        status_row = tk.Frame(status_frame, bg=PANEL)
+        status_row.pack(fill="x", padx=IN, pady=(4, 2))
+        self.status_dot = tk.Frame(status_row, bg=MUTED, width=8, height=8, bd=0)
+        self.status_dot.pack(side="left", padx=(0, 8))
+        self.status_var = tk.StringVar(value="Selecione uma conta ou cadastre uma nova.")
+        self.status_label = tk.Label(status_row, textvariable=self.status_var, bg=PANEL,
+                                     fg=FG, font=("Segoe UI", 9, "bold"), anchor="w")
+        self.status_label.pack(side="left", fill="x", expand=True)
+        self.step_var = tk.StringVar(value="")
+        tk.Label(status_row, textvariable=self.step_var, bg=PANEL, fg=MUTED,
+                 font=("Segoe UI", 8)).pack(side="right")
+        self.progress = ttk.Progressbar(status_frame, style="Accent.Horizontal.TProgressbar",
+                                        mode="determinate", maximum=100)
+        self.progress.pack(fill="x", padx=IN, pady=(0, 4))
 
         self.play_btn = tk.Button(self, text="▶  JOGAR", command=self._on_play,
                                   bg=ACCENT, fg=BG, relief="flat",
-                                  font=("Segoe UI", 14, "bold"), cursor="hand2", pady=10)
-        self.play_btn.pack(fill="x", padx=20, pady=(10, 4))
-
-        self.status_var = tk.StringVar(value="Selecione uma conta ou cadastre uma nova.")
-        tk.Label(self, textvariable=self.status_var, bg=BG, fg=FG,
-                 font=("Segoe UI", 9), anchor="w").pack(fill="x", padx=20)
+                                  font=("Segoe UI", 14, "bold"), cursor="hand2", pady=5)
+        self.play_btn.pack(fill="x", padx=M, pady=(0, 5))
 
         tk.Label(
             self,
-            text="Segurança: senhas ficam só no Gerenciador de Credenciais do Windows. "
-                 "Nada é enviado pela internet nem salvo em arquivo de texto.",
-            bg=BG, fg=MUTED, font=("Segoe UI", 8), justify="left", wraplength=480,
-        ).pack(fill="x", padx=20, pady=(8, 12))
+            text="Sem rede  ·  Sem clipboard  ·  Senha criptografada no Windows",
+            bg=BG, fg=MUTED, font=("Segoe UI", 8),
+        ).pack(pady=(0, 5))
+
+        # Atalhos
+        self.bind("<Return>", self._on_return)
+        self.bind("<Escape>", self._on_escape)
 
     def _entry(self, parent, var):
         e = tk.Entry(parent, textvariable=var, bg=ENTRY_BG, fg=FG,
                      insertbackground=FG, relief="flat")
-        e.pack(fill="x", ipady=5)
+        e.pack(fill="x", ipady=2)
         return e
+
+    def _on_cards_content_configure(self, _event=None):
+        self.cards_canvas.configure(scrollregion=self.cards_canvas.bbox("all"))
+
+    def _on_canvas_configure(self, event):
+        self.cards_canvas.itemconfigure(self._canvas_item, width=event.width)
+        self._on_cards_content_configure()
+
+    def _on_mousewheel(self, event):
+        self.cards_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        return "break"
+
+    def _on_return(self, _event=None):
+        if self.busy:
+            return
+        if self.focus_get() in (self.name_entry, self.login_entry, self.password_entry):
+            self._save_account()
+
+    def _on_escape(self, _event=None):
+        if not self.busy:
+            self._start_new_account()
 
     # --- Lista e formulario -------------------------------------------------
 
     def _refresh_list(self, select_id: str | None = None):
-        self.listbox.delete(0, "end")
+        for child in self.cards_frame.winfo_children():
+            child.destroy()
+        self.card_frames.clear()
+        self.card_play_buttons.clear()
         self.account_list = accounts.load_accounts()
-        for acc in self.account_list:
-            mode = "senha salva" if acc.get("save_password") else "pedir senha"
-            self.listbox.insert("end", f"{acc['name']}  ({acc['login']}) — {mode}")
-        if select_id:
-            for i, acc in enumerate(self.account_list):
-                if acc["id"] == select_id:
-                    self.listbox.selection_clear(0, "end")
-                    self.listbox.selection_set(i)
-                    self.listbox.see(i)
-                    self._on_select()
-                    break
 
-    def _on_select(self, _event=None):
-        idx = self.listbox.curselection()
-        if not idx:
+        for acc in self.account_list:
+            self._make_card(acc)
+        self.cards_frame.update_idletasks()
+        self.cards_canvas.configure(scrollregion=self.cards_canvas.bbox("all"))
+
+        if select_id:
+            self._select_account(select_id)
+        elif not any(acc["id"] == self.selected_id for acc in self.account_list):
+            self._clear_form()
+
+    def _make_card(self, acc: dict):
+        selected = acc["id"] == self.selected_id
+        outer = tk.Frame(self.cards_frame, bg=ACCENT if selected else BORDER,
+                         padx=2, pady=1, bd=0)
+        outer.pack(fill="x", pady=(0, 4))
+        inner = tk.Frame(outer, bg=SEL_BG if selected else ENTRY_BG, bd=0)
+        inner.pack(fill="x")
+
+        bar = tk.Frame(inner, bg=ACCENT if selected else (SEL_BG if selected else ENTRY_BG),
+                       width=3, bd=0)
+        bar.pack(side="left", fill="y")
+
+        left = tk.Frame(inner, bg=inner["bg"])
+        left.pack(side="left", fill="x", expand=True, padx=(10, 6), pady=2)
+        tk.Label(left, text=acc["name"], bg=left["bg"], fg=FG,
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        tk.Label(left, text=acc["login"], bg=left["bg"], fg=MUTED,
+                 font=("Segoe UI", 8)).pack(anchor="w")
+
+        right = tk.Frame(inner, bg=inner["bg"])
+        right.pack(side="right", padx=(0, 8))
+        saved = bool(acc.get("save_password"))
+        tk.Label(right, text="senha salva" if saved else "pedir senha",
+                 bg=right["bg"], fg=ACCENT if saved else MUTED,
+                 font=("Segoe UI", 8), width=12, anchor="center").pack(side="left")
+        play = tk.Button(
+            right, text="▶", command=lambda aid=acc["id"]: self._play_account(aid),
+            bg=ACCENT if selected else "#26485a", fg=BG if selected else ACCENT,
+            relief="flat", font=("Segoe UI", 9), cursor="hand2", width=3, pady=1,
+            state="disabled" if self.busy else "normal",
+        )
+        play.pack(side="left", padx=(8, 0))
+
+        self.card_frames[acc["id"]] = outer
+        self.card_play_buttons[acc["id"]] = play
+
+        for widget in (outer, inner, bar, left, right):
+            self._bind_card(widget, acc["id"])
+        for child in left.winfo_children():
+            self._bind_card(child, acc["id"])
+        for child in right.winfo_children():
+            if child is not play:
+                self._bind_card(child, acc["id"])
+
+    def _bind_card(self, widget, acc_id: str):
+        widget.bind("<Button-1>", lambda _e, aid=acc_id: self._select_account(aid))
+        widget.bind("<Double-Button-1>", lambda _e, aid=acc_id: self._play_account(aid))
+        widget.bind("<MouseWheel>", self._on_mousewheel)
+
+    def _select_account(self, acc_id: str):
+        if self.busy:
             return
-        acc = self.account_list[idx[0]]
+        acc = accounts.get_account(acc_id)
+        if not acc:
+            return
         self.selected_id = acc["id"]
         self.editing_id = acc["id"]
         self.name_var.set(acc["name"])
         self.login_var.set(acc["login"])
         self.save_pw_var.set(bool(acc.get("save_password", True)))
-        self.password_var.set("")
+        self._hide_password()
+        self.form_title_var.set(f"Editando: {acc['name']}")
+        self.cancel_edit_btn.pack(side="right")
+        self.pw_hint_row.pack(fill="x")
         self.delete_btn.configure(state="normal")
         self.save_btn.configure(text="Atualizar conta")
-        self.status_var.set("Conta selecionada.")
+        self._refresh_cards_style()
+        self._set_status("Conta selecionada.")
+
+    def _refresh_cards_style(self):
+        for acc in self.account_list:
+            outer = self.card_frames.get(acc["id"])
+            play = self.card_play_buttons.get(acc["id"])
+            if outer is None or play is None:
+                continue
+            selected = acc["id"] == self.selected_id
+            outer.configure(bg=ACCENT if selected else BORDER)
+            inner = outer.winfo_children()[0]
+            bar = inner.winfo_children()[0]
+            bg = SEL_BG if selected else ENTRY_BG
+            inner.configure(bg=bg)
+            bar.configure(bg=ACCENT if selected else bg)
+            for child in inner.winfo_children():
+                if isinstance(child, tk.Frame):
+                    child.configure(bg=bg)
+                    for grand in child.winfo_children():
+                        if isinstance(grand, (tk.Label, tk.Frame)):
+                            try:
+                                grand.configure(bg=bg)
+                            except tk.TclError:
+                                pass
+            play.configure(bg=ACCENT if selected else "#26485a",
+                           fg=BG if selected else ACCENT)
 
     def _start_new_account(self):
         """Prepara o formulario para cadastrar uma conta nova (sem editar a selecionada)."""
@@ -206,12 +376,26 @@ class App(tk.Tk):
         self.editing_id = None
         self.name_var.set("")
         self.login_var.set("")
-        self.password_var.set("")
+        self._hide_password()
         self.save_pw_var.set(True)
-        self.listbox.selection_clear(0, "end")
+        self.form_title_var.set("Cadastrar nova conta")
+        self.cancel_edit_btn.pack_forget()
+        self.pw_hint_row.pack_forget()
         self.delete_btn.configure(state="disabled")
         self.save_btn.configure(text="Salvar conta")
-        self.status_var.set("Pronto para cadastrar uma nova conta.")
+        self._refresh_cards_style()
+        self._set_status("Pronto para cadastrar uma nova conta.")
+
+    def _toggle_password(self):
+        self.password_visible = not self.password_visible
+        self.password_entry.configure(show="" if self.password_visible else "•")
+        self.eye_btn.configure(text="Ocultar" if self.password_visible else "Mostrar")
+
+    def _hide_password(self):
+        self.password_visible = False
+        self.password_var.set("")
+        self.password_entry.configure(show="•")
+        self.eye_btn.configure(text="Mostrar")
 
     def _save_account(self):
         login = self.login_var.get().strip()
@@ -251,9 +435,9 @@ class App(tk.Tk):
                 pass
 
         accounts.upsert_account(acc)
-        self.password_var.set("")
+        self._hide_password()
         self._refresh_list(select_id=acc["id"])
-        self.status_var.set("Conta salva com sucesso.")
+        self._set_status("Conta salva com sucesso.", "success")
 
     def _delete_account(self):
         if not self.selected_id:
@@ -270,7 +454,7 @@ class App(tk.Tk):
         accounts.delete_account(acc["id"])
         self._clear_form()
         self._refresh_list()
-        self.status_var.set("Conta excluída.")
+        self._set_status("Conta excluída.")
 
     def _open_settings(self):
         current = load_settings().get("riot_client_path", "") or find_riot_client() or ""
@@ -296,6 +480,32 @@ class App(tk.Tk):
             messagebox.showinfo("Configurações", "Caminho salvo.")
         else:
             messagebox.showerror("Configurações", "Arquivo inválido. Informe o caminho de RiotClientServices.exe.")
+
+    # --- Status -------------------------------------------------------------
+
+    def _set_status(self, text: str, kind: str = "progress"):
+        self.status_var.set(text)
+        if kind == "error":
+            color, pct, step = DANGER, 0, ""
+        elif kind == "success":
+            color, pct, step = SUCCESS, 100, "Etapa 4 de 4"
+        elif kind == "idle":
+            color, pct, step = ACCENT, 0, ""
+        else:
+            low = text.lower()
+            if "pronto" in low:
+                color, pct, step = SUCCESS, 100, "Etapa 4 de 4"
+            elif "aguardando" in low or "tela inicial" in low:
+                color, pct, step = ACCENT, 75, "Etapa 3 de 4"
+            elif "preenchendo" in low or "localizando" in low:
+                color, pct, step = ACCENT, 50, "Etapa 2 de 4"
+            else:
+                color, pct, step = ACCENT, 25, "Etapa 1 de 4"
+        self.status_dot.configure(bg=color if kind != "idle" else MUTED)
+        self.status_label.configure(fg=color if kind != "idle" else FG)
+        self.step_var.set(step)
+        self._style.configure("Accent.Horizontal.TProgressbar", background=color)
+        self.progress.configure(value=pct)
 
     # --- Jogar --------------------------------------------------------------
 
@@ -324,7 +534,16 @@ class App(tk.Tk):
                                 text="⏳  ENTRANDO..." if busy else "▶  JOGAR")
         self.save_btn.configure(state="disabled" if busy else "normal")
         self.new_btn.configure(state="disabled" if busy else "normal")
+        self.cancel_edit_btn.configure(state="disabled" if busy else "normal")
         self.delete_btn.configure(state="disabled" if busy or not self.selected_id else "normal")
+        for btn in self.card_play_buttons.values():
+            btn.configure(state="disabled" if busy else "normal")
+
+    def _play_account(self, acc_id: str):
+        if self.busy:
+            return
+        self._select_account(acc_id)
+        self._on_play()
 
     def _on_play(self):
         if self.busy:
@@ -341,7 +560,7 @@ class App(tk.Tk):
             return
 
         self._set_busy(True)
-        self.status_var.set("Iniciando...")
+        self._set_status("Iniciando...")
 
         def worker(pw):
             try:
@@ -366,11 +585,13 @@ class App(tk.Tk):
                     kind, value = item
                     if kind == "error":
                         messagebox.showerror("Não foi possível entrar", value)
-                        self.status_var.set(value)
+                        self._set_status(value, "error")
                     elif kind == "done":
                         self._set_busy(False)
+                elif item == "Pronto! Seu LoL esta aberto.":
+                    self._set_status(item, "success")
                 else:
-                    self.status_var.set(str(item))
+                    self._set_status(str(item))
         except queue.Empty:
             pass
         self.after(100, self._poll_status)
