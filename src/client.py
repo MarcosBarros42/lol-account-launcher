@@ -35,7 +35,8 @@ USERNAME_FALLBACK = {"NOME"}
 PASSWORD_WORDS = {"SENHA", "PASSWORD"}
 BLOCKED_WORDS = {"HCAPTCHA", "CAPTCHA", "AUTENTICACAO", "VERIFICACAO", "2FA", "VERIFY", "OTP"}
 AUTH_ERROR_WORDS = {"COINCIDEM", "INCORRETA", "INCORRECT", "DOES NOT MATCH"}
-READY_WORDS = {"JOGAR", "PLAY"}
+HOME_WORDS = {"JOGAR", "PLAY"}
+READY_WORDS = HOME_WORDS  # compatibilidade
 
 
 class LoginError(Exception):
@@ -334,9 +335,10 @@ def window_width(win) -> int:
 
 @dataclass(frozen=True)
 class ScreenState:
-    kind: str  # "login" | "ready" | "blocked" | "unknown"
+    kind: str  # "login" | "home" | "ready" | "blocked" | "auth_error" | "unknown"
     username_point: tuple[int, int] | None = None
     password_point: tuple[int, int] | None = None
+    play_point: tuple[int, int] | None = None
     reason: str = ""
 
 
@@ -346,6 +348,15 @@ def _field_point(word: Word, window_width: int) -> tuple[int, int]:
     if x > window_width * 0.55:
         x = max(word.x - 30, 10)
     return x, int(word.center_y)
+
+
+def _play_point(words: list[Word]) -> tuple[int, int] | None:
+    """Centro do botao grande 'Jogar' da tela inicial do Riot Client."""
+    candidates = [w for w in words if w.norm in HOME_WORDS]
+    if not candidates:
+        return None
+    button = max(candidates, key=lambda w: (w.h, w.w))
+    return int(button.x + button.w / 2), int(button.center_y)
 
 
 def interpret_screen(words: list[Word], window_width: int) -> ScreenState:
@@ -373,10 +384,40 @@ def interpret_screen(words: list[Word], window_width: int) -> ScreenState:
             password_point=_field_point(password, window_width),
         )
 
-    if norms & READY_WORDS or not (norms & (USERNAME_WORDS | USERNAME_FALLBACK | PASSWORD_WORDS)):
-        if league_is_running() or norms & READY_WORDS:
-            return ScreenState("ready")
+    play = _play_point(words)
+    if play is not None:
+        return ScreenState("home", play_point=play)
+    if not (norms & (USERNAME_WORDS | USERNAME_FALLBACK | PASSWORD_WORDS)) and league_is_running():
+        return ScreenState("ready")
     return ScreenState("unknown")
+
+
+def pass_home_screen(win, state: ScreenState, status_cb=None, timeout: float = 90.0) -> None:
+    """Clica em 'Jogar' na tela inicial do Riot Client e aguarda o LoL abrir."""
+    if state.play_point is None:
+        return
+    if status_cb:
+        status_cb("Passando pela tela inicial do Riot Client (Jogar)...")
+    try:
+        rect = win.rectangle()
+    except Exception:
+        raise LoginError("A janela do Riot Client fechou ao abrir o LoL. Tente novamente.") from None
+    try:
+        win.set_focus()
+    except Exception:
+        pass
+    time.sleep(0.2)
+    px, py = state.play_point
+    click_screen(rect.left + px, rect.top + py)
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if league_is_running():
+            return
+        time.sleep(1.5)
+    raise LoginTimeout(
+        "O League of Legends nao abriu a tempo apos clicar em Jogar. Confira a tela do Riot Client."
+    )
 
 
 def wait_for_login_screen(timeout: float = 45.0) -> tuple[object, ScreenState]:
@@ -392,7 +433,7 @@ def wait_for_login_screen(timeout: float = 45.0) -> tuple[object, ScreenState]:
                 raise ManualInterventionNeeded(state.reason)
             if state.kind == "auth_error":
                 raise AuthRejected(state.reason)
-            if state.kind == "ready":
+            if state.kind in ("home", "ready"):
                 return win, state
             last = state
         elif league_is_running():
@@ -404,7 +445,7 @@ def wait_for_login_screen(timeout: float = 45.0) -> tuple[object, ScreenState]:
     )
 
 
-def wait_for_login_success(timeout: float = 90.0) -> None:
+def wait_for_login_success(timeout: float = 90.0, status_cb=None) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if league_is_running():
@@ -417,6 +458,9 @@ def wait_for_login_success(timeout: float = 90.0) -> None:
                 raise ManualInterventionNeeded(state.reason)
             if state.kind == "auth_error":
                 raise AuthRejected(state.reason)
+            if state.kind == "home":
+                pass_home_screen(win, state, status_cb=status_cb)
+                return
             if state.kind == "ready":
                 return
             if state.kind != "login":
@@ -442,13 +486,12 @@ def perform_login(login: str, password: str, status_cb=None) -> None:
     status("Localizando campos de login...")
     win, state = wait_for_login_screen()
 
+    if state.kind == "home":
+        pass_home_screen(win, state, status_cb=status)
+        status("Pronto! Seu LoL esta aberto.")
+        return
     if state.kind == "ready":
-        if win is not None:
-            try:
-                win.set_focus()
-            except Exception:
-                pass
-        status("Riot Client ja esta logado. Seu LoL esta pronto! (Para trocar de conta, use Sair no cliente.)")
+        status("O LoL ja esta aberto. (Para trocar de conta, use Sair no cliente.)")
         return
 
     try:
@@ -474,5 +517,5 @@ def perform_login(login: str, password: str, status_cb=None) -> None:
     # Descarta a referencia local o quanto antes
     password = ""
     status("Aguardando entrada no LoL...")
-    wait_for_login_success()
+    wait_for_login_success(status_cb=status)
     status("Pronto! Seu LoL esta aberto.")
