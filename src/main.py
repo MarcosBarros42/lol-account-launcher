@@ -326,19 +326,20 @@ class App(tk.Tk):
         self._set_busy(True)
         self.status_var.set("Iniciando...")
 
-        def worker():
+        def worker(pw):
             try:
-                perform_login(acc["login"], password, status_cb=self.status_queue.put)
+                perform_login(acc["login"], pw, status_cb=self.status_queue.put)
             except LoginError as exc:
                 self.status_queue.put(("error", str(exc)))
             except Exception as exc:
                 # Mostra apenas o tipo da excecao, nunca dados da conta
                 self.status_queue.put(("error", f"Erro inesperado ({type(exc).__name__}) ao abrir o Riot Client. Tente novamente."))
             finally:
-                password = ""
+                pw = ""
                 self.status_queue.put(("done", None))
 
-        threading.Thread(target=worker, daemon=True).start()
+        threading.Thread(target=worker, args=(password,), daemon=True).start()
+        password = ""
 
     def _poll_status(self):
         try:
